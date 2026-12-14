@@ -1,0 +1,93 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>직원·매출·수당 관리</title>
+<style>body{font-family:system-ui,sans-serif;background:#f5f6fa;color:#182033;margin:0}header{background:#253b69;color:white;padding:20px}main{max-width:950px;margin:auto;padding:14px}section{background:white;border-radius:14px;padding:17px;margin:14px 0;box-shadow:0 2px 9px #0001}h2{font-size:19px}label{display:block;margin:10px 0 4px}input,select,button{font:inherit;padding:10px;border:1px solid #cdd3df;border-radius:8px;max-width:100%;box-sizing:border-box}input,select{width:100%}button{background:#294c93;color:white;border:0;cursor:pointer;margin:5px 3px 5px 0}.danger{background:#a32c3a}.muted{color:#59677c;font-size:13px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}.metric{background:#edf2fc;padding:12px;border-radius:10px}.metric b{display:block;font-size:20px}table{border-collapse:collapse;width:100%;font-size:13px;min-width:650px}th,td{border-bottom:1px solid #ddd;padding:9px;text-align:left}.scroll{overflow:auto}nav button{background:#e5eaf4;color:#203354}.hide{display:none}small{color:#657085}</style>
+<header><h1>직원 · 매출 · 수당 관리</h1><div>일별 기록 · 월별 정산 · 가게 수익 · 고객 재방문</div></header><main>
+<nav><button onclick="tab('entry')">방문 입력</button><button onclick="tab('report')">정산 현황</button><button onclick="tab('staff')">직원 관리</button><button onclick="tab('backup')">백업</button></nav>
+<section id="entry"><h2>방문 기록 입력</h2><div class="grid"><div><label>날짜</label><input type="date" id="date"></div><div><label>담당 쌤</label><select id="worker"></select></div><div><label>출근 시간</label><input type="text" inputmode="numeric" maxlength="5" placeholder="예: 1200" id="startWork"></div><div><label>퇴근 시간</label><input type="text" inputmode="numeric" maxlength="5" placeholder="예: 1200" id="endWork"></div><div><label>손님 시작 시간</label><input type="text" inputmode="numeric" maxlength="5" placeholder="예: 1200" id="begin"></div><div><label>코스</label><select id="course"><option value="60">60분</option><option value="80">80분</option><option value="100">100분</option><option value="120">120분</option><option value="Y">Y코스</option></select></div><div><label>닉네임 또는 번호</label><input id="customer" placeholder="닉네임 / 번호"></div><div><label>손님 종료 시간</label><input type="text" inputmode="numeric" maxlength="5" placeholder="예: 1200" id="finish"></div></div><button onclick="addVisit()">방문 저장</button><p class="muted">손님 이름이 없으면 번호만 입력해도 됩니다. 근무시간은 직원·날짜별로 저장됩니다.</p><label>장부 사진 참고용</label><input type="file" accept="image/*" capture="environment" id="photo"><img id="preview" style="max-width:100%;max-height:300px;display:none"><p class="muted">사진을 보면서 기록을 입력할 수 있습니다. 사진 글자 자동 인식은 아직 지원하지 않습니다.</p></section>
+<section id="report" class="hide"><h2>정산 현황</h2><label>조회 월</label><input type="month" id="month" onchange="render()"><div class="grid" id="totals"></div><h3>직원별 합계</h3><div class="scroll"><table><thead><tr><th>직원</th><th>건수</th><th>매출</th><th>수당</th><th>가게 몫</th></tr></thead><tbody id="staffTotals"></tbody></table></div><h3>방문 기록</h3><div class="scroll"><table><thead><tr><th>날짜</th><th>직원</th><th>근무</th><th>손님</th><th>시작~종료</th><th>코스</th><th>매출</th><th>수당</th><th>가게 몫</th><th>삭제</th></tr></thead><tbody id="visits"></tbody></table></div><h3>고객 재방문</h3><div id="returnStats"></div><p class="muted">재방문율 = 해당 월 방문 중 과거 방문 기록이 있는 방문 비율. 동일 닉네임/번호를 같은 고객으로 간주합니다. 가게 몫은 운영비 차감 전입니다.</p></section>
+<section id="staff" class="hide"><h2>직원 관리</h2><div id="staffList"></div><div class="grid"><div><label>새 직원 이름</label><input id="newName"></div><div><label>정산 방식</label><select id="newMode"><option value="half">매출 50%</option><option value="fixed">아린·혜주 고정표</option></select></div></div><button onclick="addStaff()">직원 추가</button><p class="muted">기본 직원은 아린·혜주(고정표)입니다. 다른 직원은 기본 5:5로 등록됩니다.</p></section>
+<section id="backup" class="hide"><h2>데이터 백업·복원</h2><button onclick="backup()">JSON 백업 다운로드</button><button onclick="csv()">방문 기록 CSV 다운로드</button><label>백업 복원 (JSON)</label><input type="file" id="restore" accept=".json,application/json"><p class="muted">로그인 후 Firebase 공유 장부에 저장됩니다. 백업 파일은 별도로 보관하세요. 여러 기기에서 동시에 수정하면 마지막 저장이 우선할 수 있습니다.</p></section></main>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<section id="cloudStatus" style="margin:12px 14px;background:#fff;padding:14px;border-radius:12px">
+<strong>공유 장부 연결</strong>
+<p id="syncState">로그인 전 · 이 기기의 기존 기록은 자동 업로드되지 않습니다.</p>
+<button id="loginBtn" onclick="loginGoogle()">구글 계정 로그인</button>
+<button id="logoutBtn" onclick="firebase.auth().signOut()" style="display:none">로그아웃</button>
+<button id="uploadBtn" onclick="uploadLocal()" style="display:none">이 기기의 기존 기록을 공유 장부로 가져오기</button>
+<p class="muted">로그인한 계정이 Firebase 보안 규칙에 허용되어야 공유됩니다. 기존 데이터 가져오기는 공유 장부가 비어 있을 때만 사용하세요.</p>
+</section>
+<script>
+const firebaseConfig = {
+ apiKey:"AIzaSyBMqd_8LTTfvQpCbhwUWWfiz1f91dfBPD8",
+ authDomain:"staff-sales-manager.firebaseapp.com",
+ projectId:"staff-sales-manager",
+ storageBucket:"staff-sales-manager.firebasestorage.app",
+ messagingSenderId:"718677783022",
+ appId:"1:718677783022:web:da6dffed749203dc285eff",
+ measurementId:"G-Z3TN5HZY8Q"
+};
+firebase.initializeApp(firebaseConfig);
+const auth=firebase.auth(),store=firebase.firestore();
+const sharedRef=store.collection('sharedBooks').doc('main');
+let loggedIn=false, cloudReady=false, cloudUnsub=null, localSnapshot=null;
+const stateMsg=t=>document.getElementById('syncState').textContent=t;
+async function loginGoogle(){
+ try { await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()); }
+ catch(e){ if(['auth/popup-blocked','auth/popup-closed-by-user','auth/operation-not-supported-in-this-environment'].includes(e.code)){if(e.code!=='auth/popup-closed-by-user')await auth.signInWithRedirect(new firebase.auth.GoogleAuthProvider());}else stateMsg('로그인 오류: '+e.message); }
+}
+auth.onAuthStateChanged(user=>{
+ loggedIn=!!user;cloudReady=false;
+ if(cloudUnsub){cloudUnsub();cloudUnsub=null;}
+ document.getElementById('loginBtn').style.display=user?'none':'inline-block';
+ document.getElementById('logoutBtn').style.display=user?'inline-block':'none';
+ document.getElementById('uploadBtn').style.display=user?'inline-block':'none';
+ if(!user){stateMsg('로그인 전 · 공유 저장 불가');return;}
+ stateMsg(user.email+' · 공유 장부 연결 중');
+ cloudUnsub=sharedRef.onSnapshot(snap=>{
+  if(snap.exists){
+   const data=snap.data();
+   if(Array.isArray(data.staff)&&Array.isArray(data.records)){
+    db={staff:data.staff,records:data.records};cloudReady=true;render();
+    stateMsg(user.email+' · 공유 장부 동기화됨');
+   }
+  }else{cloudReady=true;stateMsg(user.email+' · 공유 장부가 비어 있습니다. 기존 기록을 가져오거나 새로 입력하세요.');}
+ },err=>{cloudReady=false;stateMsg('공유 장부 접근 실패: '+err.message+' (보안 규칙을 확인하세요)');});
+});
+async function uploadLocal(){
+ if(!loggedIn||!cloudReady)return alert('공유 장부 연결 후 진행하세요.');
+ if(!confirm('현재 휴대폰의 기존 기록을 빈 공유 장부에 가져올까요?'))return;
+ try{await store.runTransaction(async t=>{let d=await t.get(sharedRef);if(d.exists)throw Error('공유 장부에 이미 데이터가 있습니다. 덮어쓰지 않았습니다.');t.set(sharedRef,localSnapshot);});alert('기존 기록을 가져왔습니다.');}
+ catch(e){alert('가져오기 실패: '+e.message)}
+}
+
+const KEY='shop_staff_v1',prices={'60':100000,'80':120000,'100':150000,'120':170000,'Y':200000},fixed={'60':60000,'80':70000,'100':85000,'120':95000,'Y':90000};
+let db;try{db=JSON.parse(localStorage.getItem(KEY))}catch(e){}if(!db||!Array.isArray(db.staff)||!Array.isArray(db.records))db={staff:[{id:1,name:'아린',mode:'fixed'},{id:2,name:'혜주',mode:'fixed'}],records:[]};
+const $=id=>document.getElementById(id),won=n=>(n||0).toLocaleString('ko-KR')+'원',safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function save(){
+ if(!loggedIn||!cloudReady){alert('공유 장부 연결 후 저장할 수 있습니다.');return false;}
+ sharedRef.set({staff:db.staff,records:db.records,updatedAt:firebase.firestore.FieldValue.serverTimestamp()})
+ .catch(e=>{alert('공유 저장 실패: '+e.message);location.reload()});
+ return true;
+}function tab(id){['entry','report','staff','backup'].forEach(x=>$(x).classList.toggle('hide',x!==id));render()}
+function staff(){return db.staff.find(x=>String(x.id)===$('worker').value)}function calc(r){let s=db.staff.find(x=>x.id===r.sid),revenue=prices[r.course]||0,fee=s?.mode==='fixed'?fixed[r.course]:revenue/2;return {revenue,fee,margin:revenue-fee}}
+function render(){let current=$('worker').value;$('worker').innerHTML=db.staff.map(s=>`<option value="${s.id}">${safe(s.name)}</option>`).join('');if(db.staff.some(s=>String(s.id)===current))$('worker').value=current;
+$('staffList').innerHTML=db.staff.map(s=>`<p>${safe(s.name)} — ${s.mode==='fixed'?'고정 수당':'매출 50%'} <button onclick="toggleMode(${s.id})">방식 변경</button></p>`).join('');
+let rows=db.records.filter(r=>r.date.startsWith($('month').value)).sort((a,b)=>a.date.localeCompare(b.date)),rev=0,fee=0;
+rows.forEach(r=>{let x=calc(r);rev+=x.revenue;fee+=x.fee});$('totals').innerHTML=[['월 매출',rev],['직원 수당',fee],['가게 몫',rev-fee],['방문 건수',rows.length]].map(([k,v])=>`<div class="metric">${k}<b>${k==='방문 건수'?v+'건':won(v)}</b></div>`).join('');
+$('staffTotals').innerHTML=db.staff.map(s=>{let rr=rows.filter(r=>r.sid===s.id),a=rr.reduce((v,r)=>{let x=calc(r);return [v[0]+x.revenue,v[1]+x.fee]},[0,0]);return `<tr><td>${safe(s.name)}</td><td>${rr.length}</td><td>${won(a[0])}</td><td>${won(a[1])}</td><td>${won(a[0]-a[1])}</td></tr>`}).join('');
+$('visits').innerHTML=rows.map(r=>{let s=db.staff.find(x=>x.id===r.sid),x=calc(r);return `<tr><td>${safe(r.date)}</td><td>${safe(s?.name||'삭제된 직원')}</td><td>${safe(r.workStart)}~${safe(r.workEnd)}</td><td>${safe(r.customer)}</td><td>${safe(r.begin)}~${safe(r.finish)}</td><td>${safe(r.course)}</td><td>${won(x.revenue)}</td><td>${won(x.fee)}</td><td>${won(x.margin)}</td><td><button class="danger" onclick="del(${r.id})">삭제</button></td></tr>`}).join('');
+let all=[...db.records].sort((a,b)=>(a.date+' '+a.begin).localeCompare(b.date+' '+b.begin)),seen=new Set(),repeat=new Set();all.forEach(r=>{let c=r.customer.trim().toLowerCase();if(c&&seen.has(c)&&rows.includes(r))repeat.add(r.id);if(c)seen.add(c)});$('returnStats').textContent=`재방문 ${repeat.size}건 / ${rows.length}건 (${rows.length?(repeat.size/rows.length*100).toFixed(1):'0.0'}%)`;
+}
+function normalizeTime(v){v=v.trim().replace(/[^0-9:]/g,'');if(!v)return '';let parts=v.includes(':')?v.split(':'):[v.slice(0,-2)||'0',v.slice(-2)];if(parts.length!==2)return null;let h=Number(parts[0]),m=Number(parts[1]);if(!Number.isInteger(h)||!Number.isInteger(m)||h>23||m>59)return null;return String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')}
+function addVisit(){if(!loggedIn||!cloudReady)return alert('먼저 구글 로그인과 공유 장부 연결을 완료하세요.');let s=staff(),customer=$('customer').value.trim();for(let id of ['startWork','endWork','begin','finish']){let t=normalizeTime($(id).value);if(t===null){alert('시간은 1200 또는 12:00 형식으로 입력해 주세요.');$(id).focus();return}$(id).value=t}if(!s||!$('date').value||!customer){alert('직원, 날짜, 손님 닉네임/번호를 입력해 주세요.');return}db.records.push({id:Date.now()+Math.random(),date:$('date').value,sid:s.id,workStart:$('startWork').value,workEnd:$('endWork').value,begin:$('begin').value,finish:$('finish').value,course:$('course').value,customer});save();$('customer').value='';$('begin').value='';$('finish').value='';render();alert('방문 기록이 저장됐어요.')}
+function addStaff(){if(!loggedIn||!cloudReady)return alert('먼저 공유 장부에 연결하세요.');let name=$('newName').value.trim();if(!name||db.staff.some(s=>s.name===name)){alert('새 직원 이름을 확인해 주세요.');return}db.staff.push({id:Date.now(),name,mode:$('newMode').value});$('newName').value='';save();render()}
+function toggleMode(id){if(!loggedIn||!cloudReady)return alert('먼저 공유 장부에 연결하세요.');let s=db.staff.find(x=>x.id===id);if(!s)return;if(!confirm('정산 방식을 바꾸면 기존 기록도 새 방식으로 재계산됩니다. 변경할까요?'))return;s.mode=s.mode==='fixed'?'half':'fixed';save();render()}
+function del(id){if(!loggedIn||!cloudReady)return alert('먼저 공유 장부에 연결하세요.');if(!confirm('이 방문 기록을 삭제할까요?'))return;db.records=db.records.filter(r=>r.id!==id);save();render()}
+function download(name,body,type){let a=document.createElement('a'),u=URL.createObjectURL(new Blob([body],{type}));a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}
+function backup(){download('직원매출백업.json',JSON.stringify(db,null,2),'application/json')}
+function csv(){let header=['날짜','직원','근무시작','근무종료','손님','방문시작','방문종료','코스','매출','수당','가게몫'],lines=db.records.map(r=>{let s=db.staff.find(x=>x.id===r.sid),x=calc(r);return [r.date,s?.name||'',r.workStart,r.workEnd,r.customer,r.begin,r.finish,r.course,x.revenue,x.fee,x.margin].map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')});download('방문정산.csv','\ufeff'+[header.join(','),...lines].join('\r\n'),'text/csv;charset=utf-8')}
+$('restore').onchange=async e=>{try{let x=JSON.parse(await e.target.files[0].text());if(!Array.isArray(x.staff)||!Array.isArray(x.records))throw Error();if(loggedIn&&cloudReady&&confirm('공유 장부 전체를 백업 파일로 교체할까요?')){db=x;save();render()}}catch(e){alert('올바른 백업 파일이 아닙니다.')}};
+$('photo').onchange=e=>{let f=e.target.files[0];if(f){let url=URL.createObjectURL(f);$('preview').src=url;$('preview').style.display='block'}};
+localSnapshot=JSON.parse(JSON.stringify(db));let today=new Date();$('date').value=[today.getFullYear(),String(today.getMonth()+1).padStart(2,'0'),String(today.getDate()).padStart(2,'0')].join('-');$('month').value=$('date').value.slice(0,7);render();
+</script></html>
